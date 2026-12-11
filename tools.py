@@ -25,8 +25,8 @@ def list_files(repo: str, path: str = "") -> str:
     return "\n".join(lines)
 
 
-def read_file(repo: str, path: str) -> str:
-    """Read the text of one file in a GitHub repo."""
+def read_file(repo: str, path: str , start_line: int = 1) -> str:
+    """Read one file in a GitHub repo, 200 numbered lines at a time. Use start_line to read further, e.g. start_line=201."""
     url = f"{GITHUB_API}/repos/{repo}/contents/{path}"
     r = httpx.get(url, headers=HEADERS, timeout=15)
     if r.status_code != 200:
@@ -35,12 +35,54 @@ def read_file(repo: str, path: str) -> str:
     if isinstance(data, list):
         return f"'{path}' is a folder. Use list_files instead."
     text = base64.b64decode(data["content"]).decode("utf-8", errors="replace")
-    if len(text) > MAX_CHARS:
-        text = text[:MAX_CHARS] + "\n...[file cut off here]"
+    lines=text.splitlines()
+    chunk = lines[start_line - 1 : start_line - 1 + 200]
+    chunk = [f"{n}: {line}" for n, line in enumerate(chunk, start=start_line)]
+    #If more lines remain, end with f"...[file continues, call read_file with start_line={start_line + 200}]"
+    if len(lines) > start_line - 1 + 200:
+        chunk.append(f"...[file continues, call read_file with start_line={start_line + 200}]")
+    if not chunk:
+        return f"'{path}' has only {len(lines)} lines. Use a start_line of {len(lines)} or less."
+    text = "\n".join(chunk)
     return text
 
+def search_code(repo: str, query: str) -> str:
+    """Search for a word or phrase inside the code of a GitHub repo. Returns paths of matching files."""
+    r = httpx.get(
+        f"{GITHUB_API}/search/code",
+        headers=HEADERS,
+        params={"q": f"{query} repo:{repo}", "per_page": 10},
+        timeout=15,
+    )
+    if r.status_code != 200:
+        return f"Error {r.status_code}: code search failed. Try a simpler word, or use list_files."
+    items = r.json().get("items", [])
+    if not items:
+        return f"No files in {repo} contain '{query}'. Try a different word."
+    return "\n".join(item["path"] for item in items) # print first 200 chars of each item content to avoid flooding the model
+
+def get_repo_info(repo : str) -> str:
+    """Get basic info about a GitHub repo."""
+    r = httpx.get(f"{GITHUB_API}/repos/{repo}", headers=HEADERS, timeout=15)
+    if r.status_code != 200:
+        return f"Error {r.status_code}: could not get info for '{repo}'. Check that the repo exists."
+    data = r.json()
+    info = {
+        "name": data.get("full_name"),
+        "description": data.get("description"),
+        "stars": data.get("stargazers_count"),
+        "forks": data.get("forks_count"),
+        "open_issues": data.get("open_issues_count"),
+        "default_branch": data.get("default_branch"),
+        "languages":  data.get("language") or "unknown",
+    }
+    return "\n".join(f"{k}: {v}" for k, v in info.items())
 
 if __name__ == "__main__":
     print(list_files("pallets/flask"))
     print("-----")
     print(read_file("pallets/flask", "README.md")[:500])
+    print("-----")
+    print(search_code("pallets/flask", "app"))
+    print("-----")
+    print(get_repo_info("pallets/flask"))
