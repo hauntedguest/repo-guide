@@ -21,6 +21,7 @@ config = types.GenerateContentConfig(
 final_config = types.GenerateContentConfig(
     system_instruction=config.system_instruction,
     tools=config.tools,
+    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     tool_config=types.ToolConfig(
         function_calling_config=types.FunctionCallingConfig(mode="NONE")
     ),

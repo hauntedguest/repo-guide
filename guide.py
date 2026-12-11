@@ -17,6 +17,10 @@ class RepoGuide(BaseModel):
     architecture_summary: str
     sources: list[str] = Field(description="Every file path you actually read")
 
+json_config = types.GenerateContentConfig(
+    response_mime_type="application/json",
+    response_schema=RepoGuide,   # Gemini must match this exact shape
+)
 
 GUIDE_TASK = (
     "Explore this repo and write an onboarding guide for a new developer. "
@@ -45,7 +49,7 @@ def ground_guide(guide: RepoGuide, read_paths: set[str], repo: str) -> RepoGuide
             "Rewrite why_it_matters for these files using ONLY this content. If a file is missing "
             "or does not support the claim, remove it from key_files. Reply with only the corrected JSON."
         )
-        response = call_model([types.Content(role="user", parts=[types.Part(text=msg)])], cfg=final_config)
+        response = call_model([types.Content(role="user", parts=[types.Part(text=msg)])], cfg=json_config)
         guide = parse_guide(str(response.text))
         read_paths = read_paths | set(unread)   # now we have truly read them
 
@@ -59,9 +63,10 @@ def write_guide(repo: str) -> RepoGuide:
     try:
         guide = parse_guide(answer)
     except ValidationError as e:
+        print("Model's invalid answer was:\n", answer[:500])
         print("Guide was invalid, asking the model to fix it...")
         message = f"Your JSON was invalid. Error: {e}\nFix it and reply with only the corrected JSON:\n{answer}"
-        response = call_model([types.Content(role="user", parts=[types.Part(text=message)])], cfg=final_config)
+        response = call_model([types.Content(role="user", parts=[types.Part(text=message)])], cfg=json_config)
         guide = parse_guide(str(response.text))
     return ground_guide(guide, read_paths, repo)   # always runs
 
