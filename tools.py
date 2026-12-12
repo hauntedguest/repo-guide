@@ -1,4 +1,5 @@
 import os
+import re
 import base64
 import httpx
 from dotenv import load_dotenv
@@ -10,6 +11,21 @@ HEADERS = {
     "Accept": "application/vnd.github+json",
 }
 MAX_CHARS = 8000  # stop huge files from flooding the model
+
+
+class RepoError(Exception):
+    """The repo can't be read. The message is shown to the user."""
+
+
+def check_repo(repo: str) -> None:
+    """Raise RepoError unless the repo exists and our token can read it."""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise RepoError("Enter the repo as owner/name, for example pallets/flask.")
+    r = httpx.get(f"{GITHUB_API}/repos/{repo}", headers=HEADERS, timeout=15)
+    if r.status_code == 404:
+        raise RepoError(f"Repo '{repo}' was not found. Check the spelling, or whether your token can see it.")
+    if r.status_code != 200:
+        raise RepoError(f"GitHub returned {r.status_code}. Check GITHUB_TOKEN, or wait if you've hit GitHub's rate limit.")
 
 
 def list_files(repo: str, path: str = "") -> str:
@@ -27,6 +43,7 @@ def list_files(repo: str, path: str = "") -> str:
 
 def read_file(repo: str, path: str , start_line: int = 1) -> str:
     """Read one file in a GitHub repo, 200 numbered lines at a time. Use start_line to read further, e.g. start_line=201."""
+    start_line = max(1, int(start_line))  # the model may send 0, -5, "201" or 201.0
     url = f"{GITHUB_API}/repos/{repo}/contents/{path}"
     r = httpx.get(url, headers=HEADERS, timeout=15)
     if r.status_code != 200:
@@ -45,6 +62,11 @@ def read_file(repo: str, path: str , start_line: int = 1) -> str:
         return f"'{path}' has only {len(lines)} lines. Use a start_line of {len(lines)} or less."
     text = "\n".join(chunk)
     return text
+
+def read_ok(result: str) -> bool:
+    """True only if read_file returned file content (numbered lines), not a message."""
+    return result[:1].isdigit()
+
 
 def search_code(repo: str, query: str) -> str:
     """Search for a word or phrase inside the code of a GitHub repo. Returns paths of matching files."""
